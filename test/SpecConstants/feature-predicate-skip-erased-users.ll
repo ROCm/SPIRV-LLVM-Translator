@@ -1,5 +1,4 @@
-; RUN: llvm-as %s -o %t.bc
-; RUN: llvm-spirv %t.bc -o %t.spv
+; RUN: llvm-spirv %s -o %t.spv
 ; RUN: llvm-spirv --spirv-target-env=CL2.0 --spirv-target-triple=amdgcn-amd-amdhsa -r %t.spv -o %t.rev.bc
 ; RUN: llvm-spirv --spirv-target-env=CL2.0 --spirv-target-triple=amdgcn-amd-amdhsa --spirv-amdgcn-offload-arch=gfx90a -r %t.spv -o %t.rev.gfx90a.bc
 ; RUN: llvm-spirv --spirv-target-env=CL2.0 --spirv-target-triple=amdgcn-amd-amdhsa --spirv-amdgcn-offload-arch=gfx942 -r %t.spv -o %t.rev.gfx942.bc

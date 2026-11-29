@@ -49,6 +49,8 @@
 #include "llvm/ADT/StringSet.h"
 #include "llvm/IR/GlobalValue.h" // llvm::GlobalValue::LinkageTypes
 
+#include <deque>
+
 namespace llvm {
 class Metadata;
 class Module;
@@ -216,7 +218,7 @@ private:
   // function translation, and it is cleared as a postcondition to function
   // translation having completed.
   std::unordered_map<Function*,
-                     std::vector<Instruction *>> FeaturePredicateUsers;
+                     ::std::deque<Instruction *>> FeaturePredicateUsers;
 
   Type *mapType(SPIRVType *BT, Type *T);
 

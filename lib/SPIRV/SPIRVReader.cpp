@@ -80,6 +80,7 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/TypedPointerType.h"
+#include "llvm/IR/ValueHandle.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
@@ -91,6 +92,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -1699,7 +1701,14 @@ bool SPIRVToLLVM::expandFeaturePredicate(SPIRVWord SpecId) const {
 inline void SPIRVToLLVM::addFeaturePredicateUser(Instruction *User) {
   assert(User && "Expected a valid user for the predicate!");
 
-  FeaturePredicateUsers[User->getFunction()].push_back(User);
+  if (isa<ReturnInst>(User))
+    return;
+
+  // Terminators come first, to ensure they are folder before their users.
+  if (User->isTerminator())
+    FeaturePredicateUsers[User->getFunction()].push_front(User);
+  else
+    FeaturePredicateUsers[User->getFunction()].push_back(User);
 }
 
 /// For instructions, this function assumes they are created in order
@@ -3833,27 +3842,44 @@ void SPIRVToLLVM::transFunctionAttrs(SPIRVFunction *BF, Function *F) {
   });
 }
 
-template<unsigned N>
-static inline void collectUsers(Value *V, SmallPtrSet<Instruction *, N> &C) {
+static inline void collectUsers(Value *V, ::std::deque<WeakVH> &C) {
   assert(V && "Must pass an existing Value!");
 
-  for (auto &&U : V->users())
-    if (auto *I = dyn_cast<Instruction>(U))
-      C.insert(I);
+  for (auto &&U : V->users()) {
+    if (auto *I = dyn_cast<Instruction>(U)) {
+      if (isa<ReturnInst>(I))
+        continue;
+
+      // Ensure terminators are processed first, as they have straightforward
+      // folding, and certain users like PHIs depend on them.
+      if (I->isTerminator())
+        C.emplace_front(I);
+      else
+        C.emplace_back(I);
+    }
+  }
 }
 
 static void maybeFoldFeaturePredicates(
-    Function *F, const ::std::vector<Instruction *>& PredicateUsers) {
-  SmallPtrSet<Instruction *, 32> ToFold(PredicateUsers.cbegin(),
-                                        PredicateUsers.cend());
+    Function *F, const ::std::deque<Instruction *>& PredicateUsers) {
+  std::deque<WeakVH> ToFold(PredicateUsers.cbegin(), PredicateUsers.cend());
   do {
-    Instruction *I = *ToFold.begin();
-    ToFold.erase(I);
+    Instruction *I = cast_if_present<Instruction>(ToFold.front());
+    ToFold.pop_front();
 
-    if (!I->getParent()) // This has been erased by a previous terminator fold.
+    if (!I)
       continue;
 
     I->dropDroppableUses();
+
+    // Previous folding might have made some of the incoming BBs otherwise
+    // inaccessible, but if they have a divergent value they render the PHI
+    // itself unfoldable, so we prune them here.
+    if (auto *PHI = dyn_cast<PHINode>(I))
+      PHI->removeIncomingValueIf([PHI](unsigned Idx) {
+        BasicBlock *BB = PHI->getIncomingBlock(Idx);
+        return !BB->isEntryBlock() && BB->hasNPredecessors(0);
+      });
 
     if (auto *C = ConstantFoldInstruction(I, F->getDataLayout())) {
       collectUsers(I, ToFold);
@@ -3861,8 +3887,7 @@ static void maybeFoldFeaturePredicates(
       I->eraseFromParent();
       continue;
     } else if (I->isTerminator() &&
-               (isa<ReturnInst>(I) ||
-                ConstantFoldTerminator(I->getParent(), true))) {
+               ConstantFoldTerminator(I->getParent(), true)) {
       continue;
     }
 
