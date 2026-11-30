@@ -1704,7 +1704,7 @@ inline void SPIRVToLLVM::addFeaturePredicateUser(Instruction *User) {
   if (isa<ReturnInst>(User))
     return;
 
-  // Terminators come first, to ensure they are folder before their users.
+  // Terminators come first, to ensure they are folded before their users.
   if (User->isTerminator())
     FeaturePredicateUsers[User->getFunction()].push_front(User);
   else
