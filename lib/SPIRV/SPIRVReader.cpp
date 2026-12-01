@@ -3862,7 +3862,7 @@ static inline void collectUsers(Value *V, ::std::deque<WeakVH> &C) {
 
 static void maybeFoldFeaturePredicates(
     Function *F, const ::std::deque<Instruction *>& PredicateUsers) {
-  std::deque<WeakVH> ToFold(PredicateUsers.cbegin(), PredicateUsers.cend());
+  ::std::deque<WeakVH> ToFold(PredicateUsers.cbegin(), PredicateUsers.cend());
   do {
     Instruction *I = cast_if_present<Instruction>(ToFold.front());
     ToFold.pop_front();
@@ -3872,15 +3872,6 @@ static void maybeFoldFeaturePredicates(
 
     I->dropDroppableUses();
 
-    // Previous folding might have made some of the incoming BBs otherwise
-    // inaccessible, but if they have a divergent value they render the PHI
-    // itself unfoldable, so we prune them here.
-    if (auto *PHI = dyn_cast<PHINode>(I))
-      PHI->removeIncomingValueIf([PHI](unsigned Idx) {
-        BasicBlock *BB = PHI->getIncomingBlock(Idx);
-        return !BB->isEntryBlock() && BB->hasNPredecessors(0);
-      });
-
     if (auto *C = ConstantFoldInstruction(I, F->getDataLayout())) {
       collectUsers(I, ToFold);
       I->replaceAllUsesWith(C);
@@ -3888,6 +3879,7 @@ static void maybeFoldFeaturePredicates(
       continue;
     } else if (I->isTerminator() &&
                ConstantFoldTerminator(I->getParent(), true)) {
+      removeUnreachableBlocks(*F);
       continue;
     }
 
@@ -3899,8 +3891,6 @@ static void maybeFoldFeaturePredicates(
 
     return reportFatalUsageError(Err.c_str());
   } while (!ToFold.empty());
-
-  removeUnreachableBlocks(*F);
 }
 
 // One basic block can be a predecessor to another basic block more than
