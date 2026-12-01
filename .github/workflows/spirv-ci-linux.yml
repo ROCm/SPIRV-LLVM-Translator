@@ -13,10 +13,10 @@ env:
   # bump only after CI's Build + Test rocm-examples jobs pass on the candidate
   # SHA (gated by .github/workflows/automerge-rocm-examples.yml). Keep this on
   # its own line: the bumper rewrites exactly this line via sed.
-  ROCM_EXAMPLES_REF: 02352d60fe71a00b216a5616793c6c822043bece
+  ROCM_EXAMPLES_REF: 933609962d2c5d34f9b76073f4a9927d2cbe4f97
   # Pinned ORNL/HeCBench revision; bumped daily by update-hecbench.yml (sed
   # rewrites this line; keep it standalone).
-  HECBENCH_REF: 678468cb4c63cf4eede2824022855797af0dbe38
+  HECBENCH_REF: 48028e0d7c963c908c20695c2b5028b51246d0d9
   ROCM_LIBRARIES_REF: develop
   LLVM_BUILD: build
   DEVLIBS_BUILD: build-device-libs
@@ -158,6 +158,13 @@ jobs:
           path: rocm-cmake
           persist-credentials: false
 
+      # The source checkout lacks the generated package version file.
+      - name: Configure and install rocm-cmake
+        run: |
+          cmake -G Ninja -S rocm-cmake -B build-rocm-cmake \
+            -DCMAKE_INSTALL_PREFIX=$PWD/$STAGING
+          cmake --install build-rocm-cmake --prefix $PWD/$STAGING
+
       - name: Configure ROCR-Runtime
         run: |
           cmake -G Ninja -S rocm-systems/projects/rocr-runtime -B "$ROCR_BUILD" \
@@ -177,14 +184,17 @@ jobs:
 
       # CLR configure imports Python packages listed in TheRock requirements.txt
       # (cxxheaderparser today). The manylinux image does not install that file,
-      # so take the list from TheRock main and install it here.
-      - name: Checkout TheRock Python requirements
+      # so take the list from TheRock main and install it here. Also use
+      # TheRock's ROCm version when generating the rocm-core headers.
+      - name: Checkout TheRock build inputs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ROCm/TheRock
           ref: main
           path: TheRock
-          sparse-checkout: requirements.txt
+          sparse-checkout: |
+            requirements.txt
+            version.json
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           persist-credentials: false
@@ -192,31 +202,24 @@ jobs:
       - name: Install TheRock Python requirements
         run: python3 -m pip install -r TheRock/requirements.txt
 
-      - name: Configure CLR (HIP runtime)
+      # libhipcxx's HIP headers include rocm-core/rocm_version.h.
+      - name: Configure, build and install rocm-core
         run: |
-          cmake -G Ninja -S rocm-systems/projects/clr -B "$CLR_BUILD" \
+          ROCM_VERSION=$(python3 -c \
+            'import json; print(json.load(open("TheRock/version.json"))["rocm-version"])')
+          cmake -G Ninja -S rocm-systems/projects/rocm-core -B build-rocm-core \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=$PWD/$LLVM_BUILD/bin/clang \
             -DCMAKE_CXX_COMPILER=$PWD/$LLVM_BUILD/bin/clang++ \
-            -DBUILD_SHARED_LIBS=ON \
-            -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_INSTALL_PREFIX=$PWD/$STAGING \
-            -DCMAKE_PREFIX_PATH="$PWD/$STAGING;$PWD/$LLVM_BUILD;$PWD/rocm-cmake/share/rocm" \
-            -DHIP_PLATFORM=amd \
-            -DHIP_COMMON_DIR=$PWD/rocm-systems/projects/hip \
-            -DCLR_BUILD_HIP=ON \
-            -DROCM_KPACK_ENABLED=OFF \
-            -DHIP_ENABLE_ROCPROFILER_REGISTER=OFF
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_SHARED_LIBS=ON \
+            -DDISABLE_CPACK=ON \
+            -DROCM_VERSION="$ROCM_VERSION"
+          cmake --build build-rocm-core
+          cmake --install build-rocm-core --prefix $PWD/$STAGING
 
-      - name: Build CLR
-        run: ninja -C "$CLR_BUILD" install
-
-      - name: Stage translator binary for runtime SPIRV JIT
-        run: |
-          mkdir -p "$STAGING/bin"
-          cp -a "$LLVM_BUILD/bin/amd-llvm-spirv" "$STAGING/bin/"
-
-      # Build hipcc from the amd-staging fork; test_hecbench compiles with it.
+      # CLR installs hipcc and hipconfig whenever their bin directory exists.
+      # Stage both before configuring CLR; rocm-core creates staging/bin.
       - name: Build and stage hipcc
         run: |
           cmake -G Ninja -S llvm-project/amd/hipcc -B build-hipcc \
@@ -240,6 +243,52 @@ jobs:
           esac
           EOF
           chmod +x "$STAGING/bin/hipconfig"
+
+      - name: Configure CLR (HIP runtime)
+        run: |
+          cmake -G Ninja -S rocm-systems/projects/clr -B "$CLR_BUILD" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=$PWD/$LLVM_BUILD/bin/clang \
+            -DCMAKE_CXX_COMPILER=$PWD/$LLVM_BUILD/bin/clang++ \
+            -DBUILD_SHARED_LIBS=ON \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_INSTALL_PREFIX=$PWD/$STAGING \
+            -DCMAKE_PREFIX_PATH="$PWD/$STAGING;$PWD/$LLVM_BUILD" \
+            -DHIP_PLATFORM=amd \
+            -DHIP_COMMON_DIR=$PWD/rocm-systems/projects/hip \
+            -DCLR_BUILD_HIP=ON \
+            -DROCM_KPACK_ENABLED=OFF \
+            -DHIP_ENABLE_ROCPROFILER_REGISTER=OFF
+
+      - name: Build CLR
+        run: ninja -C "$CLR_BUILD" install
+
+      - name: Stage translator binary for runtime SPIRV JIT
+        run: |
+          mkdir -p "$STAGING/bin"
+          cp -a "$LLVM_BUILD/bin/amd-llvm-spirv" "$STAGING/bin/"
+
+      # hipCUB's installed CMake package requires libhipcxx. Stage its headers
+      # and package config so both runtime artifacts carry the dependency.
+      - name: Checkout libhipcxx
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ROCm/libhipcxx
+          ref: amd-develop
+          path: libhipcxx
+          persist-credentials: false
+
+      - name: Configure and install libhipcxx
+        run: |
+          cmake -G Ninja -S libhipcxx -B build-libhipcxx \
+            -DCMAKE_CXX_COMPILER=$PWD/$LLVM_BUILD/bin/clang++ \
+            -DCMAKE_PREFIX_PATH="$PWD/$STAGING" \
+            -DCMAKE_INSTALL_PREFIX=$PWD/$STAGING \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DLIBCUDACXX_ENABLE_HIP=OFF \
+            -DLIBCUDACXX_ENABLE_LIBCUDACXX_TESTS=OFF \
+            -Dlibhipcxx_ENABLE_CMAKE_TESTS=OFF
+          cmake --install build-libhipcxx --prefix $PWD/$STAGING
 
       - name: Checkout rocm-libraries
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -482,6 +531,8 @@ jobs:
       - name: Checkout SPIRV-LLVM-Translator (PR head)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: llvm-project/llvm/projects/SPIRV-LLVM-Translator
           fetch-depth: 1
           persist-credentials: false
@@ -522,6 +573,8 @@ jobs:
       - name: Checkout SPIRV-LLVM-Translator (PR head)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: llvm-project/llvm/projects/SPIRV-LLVM-Translator
           fetch-depth: 1
           persist-credentials: false
@@ -560,7 +613,7 @@ jobs:
   # Test - rocm-examples
   # =====================================================================
 
-  # Select the gfx942 test runner the same way TheRock CI does.
+  # Select the gfx942 test runner using TheRock's current CI runner config.
   pick_runner:
     name: Select gfx942 test runner
     needs: [build]
@@ -577,8 +630,18 @@ jobs:
           sparse-checkout: build_tools
           persist-credentials: false
 
+      - name: Checkout CI config
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ROCm/therock-ci-config
+          ref: main
+          path: ci-config
+          persist-credentials: false
+
       - name: Weighted runner selection (gfx94X-dcgpu)
         id: pick
+        env:
+          CI_CONFIG_PATH: ci-config
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import sys
@@ -587,11 +650,17 @@ jobs:
           sys.path.insert(0, "build_tools/github_actions")
           with redirect_stdout(sys.stderr):
               from amdgpu_family_matrix import (
-                  amdgpu_family_info_matrix as M,
+                  get_all_families_for_trigger_types,
+                  load_external_runner_config,
                   select_weighted_label,
               )
-              info = M["gfx94x"]["linux"]
-              label = select_weighted_label(info["test-runs-on-labels"], "gfx94X-dcgpu")
+              if load_external_runner_config() is None:
+                  raise SystemExit("therock-ci-config did not load")
+              info = get_all_families_for_trigger_types(["presubmit"])["gfx94x"]["linux"]
+              labels = info.get("test-runs-on-labels") or [
+                  {"label": info["test-runs-on"]}
+              ]
+              label = select_weighted_label(labels, "gfx94X-dcgpu")
           print(f"label={label}")
           PY
 
@@ -680,7 +749,6 @@ jobs:
             -DCMAKE_HIP_COMPILER=$LLVM_PATH/bin/clang++                        \
             -DCMAKE_HIP_COMPILER_ROCM_ROOT=$STAGING                            \
             -DCMAKE_PREFIX_PATH=$STAGING                                       \
-            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY                     \
             -DHIP_PLATFORM=amd                                                 \
             -DROCM_PATH=$STAGING                                               \
             -DCMAKE_HIP_ARCHITECTURES=amdgcnspirv                              \
@@ -697,7 +765,10 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/${{ env.STAGING }}/lib
         run: |
-          ctest --test-dir examples-build-Libraries --output-on-failure -j $(nproc)
+          # Re-enable after CI includes ROCm/libhipcxx#43:
+          # https://github.com/ROCm/SPIRV-LLVM-Translator/issues/425
+          ctest --test-dir examples-build-Libraries --output-on-failure -j $(nproc) \
+            -E '^libhipcxx_(atomic_counter|managed_counter|thread_scopes)$'
 
   # =====================================================================
   # Test - HeCBench (curated subset, amdgcnspirv-be backend)
