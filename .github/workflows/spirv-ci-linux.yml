@@ -17,7 +17,7 @@ env:
   # Pinned ORNL/HeCBench revision; bumped daily by update-hecbench.yml (sed
   # rewrites this line; keep it standalone).
   HECBENCH_REF: 48028e0d7c963c908c20695c2b5028b51246d0d9
-  ROCM_LIBRARIES_REF: develop
+  ROCM_LIBRARIES_REF: b2f49077d65f97b7b45031facc18dfa080ddd6a4
   LLVM_BUILD: build
   DEVLIBS_BUILD: build-device-libs
   COMGR_BUILD: build-comgr
