@@ -16,7 +16,7 @@ env:
   ROCM_EXAMPLES_REF: 933609962d2c5d34f9b76073f4a9927d2cbe4f97
   # Pinned ORNL/HeCBench revision; bumped daily by update-hecbench.yml (sed
   # rewrites this line; keep it standalone).
-  HECBENCH_REF: af91c92f1da98dc7618cc052bf50ea4d1e5cbbe8
+  HECBENCH_REF: 566dc84665db511977f15e04a0d7d21eccef535e
   ROCM_LIBRARIES_REF: b2f49077d65f97b7b45031facc18dfa080ddd6a4
   LLVM_BUILD: build
   DEVLIBS_BUILD: build-device-libs
