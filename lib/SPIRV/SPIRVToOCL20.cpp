@@ -59,8 +59,15 @@ bool SPIRVToOCL20Base::runSPIRVToOCL(Module &Module) {
 
   visit(*M);
 
-  postProcessBuiltinsReturningStruct(M);
-  postProcessBuiltinsWithArrayArguments(M);
+  // The oclIsBuiltin check is not robust, and the OCL lib functions themselves
+  // are not safely namespaced, which means that clashes with normal,
+  // non-reserved user names can happen. Since we do not need the
+  // post-processing on AMDGPU as we do not use the OCL lib/builtins at the
+  // moment, we can skip these steps.
+  if (!M->getTargetTriple().isAMDGPU()) {
+    postProcessBuiltinsReturningStruct(M);
+    postProcessBuiltinsWithArrayArguments(M);
+  }
 
   eraseUselessFunctions(&Module);
 
