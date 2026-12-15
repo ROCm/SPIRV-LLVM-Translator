@@ -197,10 +197,3 @@ jobs:
               issue_number: context.issue.number,
               body: `Success. Backport PR created: ${process.env.PR_URL}`
             });
-
-      - name: Notify workflows
-        if: env.CONFLICT == 'false'
-        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          event-type: backport-complete
