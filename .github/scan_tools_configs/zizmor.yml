@@ -25,4 +25,13 @@
 #
 # Add rule-specific settings and suppressions under `rules:`.
 
-rules: {}
+rules:
+  # The workflows below come from upstream KhronosGroup/SPIRV-LLVM-Translator
+  # and are disabled in this repository. They are suppressed here rather than
+  # inline to avoid diverging from upstream and causing merge conflicts.
+  dangerous-triggers:
+    ignore:
+      - backport-to-branch.yml
+  cache-poisoning:
+    ignore:
+      - check-out-of-tree-build.yml
