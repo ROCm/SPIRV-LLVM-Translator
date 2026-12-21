@@ -180,7 +180,7 @@ jobs:
         with:
           name: windows-build-tree
           path: windows-build-tree.tar
-          retention-days: 1
+          retention-days: 3
           compression-level: 6
           if-no-files-found: error
 
@@ -194,7 +194,7 @@ jobs:
         with:
           name: windows-build-tree
           path: windows-build-tree.tar
-          retention-days: 1
+          retention-days: 3
           compression-level: 6
           if-no-files-found: error
           # Replace an artifact left by an interrupted upload.

@@ -3,9 +3,8 @@
 #
 # Unlike automerge-after-ci.yml, this does NOT require the whole "SPIRV
 # Compiler CI" workflow to succeed. The rocm-examples pin only depends on two
-# jobs -- Build and Test rocm-examples -- so an unrelated red job (test_codegen,
-# test_comgr, test_translator_lit) must not block the bump. We therefore fire on
-# any workflow_run conclusion and self-gate on the two specific check-runs.
+# jobs, Build (including Linux codegen) and Test rocm-examples. Failures in
+# separate jobs such as Comgr or translator lit do not block the bump.
 #
 # Because the jobs run inside the called reusable workflow spirv-ci-linux.yml
 # (via the "Linux::release" caller job), their check-run names surface as:
