@@ -1,21 +1,22 @@
-; RUN: llvm-as %s -o %t.input.bc
-; RUN: llvm-spirv %t.input.bc --spirv-ext=+SPV_INTEL_function_pointers -o %t.spv
+; RUN: llvm-spirv %s --spirv-ext=+SPV_INTEL_function_pointers -o %t.spv
 ; RUN: spirv-val %t.spv
 ; RUN: llvm-spirv -r --spirv-target-triple=amdgpu9.42-amd-amdhsa %t.spv -o %t.bc
 ; RUN: llvm-dis %t.bc -o - | FileCheck %s
 
-; RUN: llvm-spirv %t.input.bc --spirv-ext=+SPV_INTEL_function_pointers,+SPV_KHR_untyped_pointers -o %t.untyped.spv
+; RUN: llvm-spirv %s --spirv-ext=+SPV_INTEL_function_pointers,+SPV_KHR_untyped_pointers -o %t.untyped.spv
 ; RUN: spirv-val %t.untyped.spv
 ; RUN: llvm-spirv -r --spirv-target-triple=amdgpu9.42-amd-amdhsa %t.untyped.spv -o %t.untyped.bc
 ; RUN: llvm-dis %t.untyped.bc -o - | FileCheck %s
 
 ; TODO: Validate backend output once its callback initializer type matches the
 ; global's data type (CodeSectionINTEL function pointer versus Generic pointer).
-; RUN: %if spirv-backend %{ llc -mtriple=spirv64-amd-amdhsa -O0 -filetype=obj --spirv-ext=+SPV_INTEL_function_pointers %s -o %t.llc.spv %}
+; RUN: %if spirv-backend %{ llc -mtriple=spirv64-amd-amdhsa -O0 -filetype=obj --spirv-ext=+SPV_INTEL_function_pointers,-SPV_KHR_untyped_pointers %s -o %t.llc.spv %}
+; RUNx: %if spirv-backend %{ spirv-val %t.llc.spv %}
 ; RUN: %if spirv-backend %{ llvm-spirv -r --spirv-target-triple=amdgpu9.42-amd-amdhsa %t.llc.spv -o %t.llc.bc %}
 ; RUN: %if spirv-backend %{ llvm-dis %t.llc.bc -o - | FileCheck %s %}
 
 ; RUN: %if spirv-backend %{ llc -mtriple=spirv64-amd-amdhsa -O0 -filetype=obj --spirv-ext=+SPV_INTEL_function_pointers,+SPV_KHR_untyped_pointers %s -o %t.llc.untyped.spv %}
+; RUNx: %if spirv-backend %{ spirv-val %t.llc.untyped.spv %}
 ; RUN: %if spirv-backend %{ llvm-spirv -r --spirv-target-triple=amdgpu9.42-amd-amdhsa %t.llc.untyped.spv -o %t.llc.untyped.bc %}
 ; RUN: %if spirv-backend %{ llvm-dis %t.llc.untyped.bc -o - | FileCheck %s %}
 ;
