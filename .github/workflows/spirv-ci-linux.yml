@@ -13,7 +13,7 @@ env:
   # bump only after CI's Build + Test rocm-examples jobs pass on the candidate
   # SHA (gated by .github/workflows/automerge-rocm-examples.yml). Keep this on
   # its own line: the bumper rewrites exactly this line via sed.
-  ROCM_EXAMPLES_REF: 8649531699731a384fa4b825c7b0842aab3e9ed4
+  ROCM_EXAMPLES_REF: 66f0a2d413b9abcb7a752c59ea7a30ecbdadc483
   # Pinned ORNL/HeCBench revision; bumped daily by update-hecbench.yml (sed
   # rewrites this line; keep it standalone).
   HECBENCH_REF: c3e01fcd988975721c05cf00d7e852682b243166
