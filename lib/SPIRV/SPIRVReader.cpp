@@ -268,7 +268,7 @@ void SPIRVToLLVM::setCallingConv(CallInst *Call) {
   Function *F = Call->getCalledFunction();
   assert(F && "Function pointers are not allowed in SPIRV");
 
-  if (M->getTargetTriple().isAMDGCN() &&
+  if (M->getTargetTriple().isAMDGPU() &&
       F->getCallingConv() == CallingConv::AMDGPU_KERNEL)
     return Call->setCallingConv(CallingConv::C); // This is a stub call.
   Call->setCallingConv(F->getCallingConv());
@@ -1839,7 +1839,7 @@ Value *SPIRVToLLVM::transValueWithoutDecoration(SPIRVValue *BV, Function *F,
     SPIRVWord SpecId = 0;
     if (BV->hasDecorate(DecorationSpecId, 0, &SpecId)) {
       uint64_t ConstValue = 0;
-      if (M->getTargetTriple().isAMDGCN())
+      if (M->getTargetTriple().isAMDGPU())
         IsTrue = expandFeaturePredicate(SpecId);
       else if (BM->getSpecializationConstant(SpecId, ConstValue))
         IsTrue = ConstValue;
@@ -2074,7 +2074,7 @@ Value *SPIRVToLLVM::transValueWithoutDecoration(SPIRVValue *BV, Function *F,
                              ? GlobalValue::UnnamedAddr::Global
                              : GlobalValue::UnnamedAddr::None);
     LVar->setInitializer(Initializer);
-    if (M->getTargetTriple().isAMDGCN()) {
+    if (M->getTargetTriple().isAMDGPU()) {
       if (BVar->hasDecorate(DecorationUserTypeGOOGLE)) {
         // This is how the Translator stashes externally initialized
         // TODO: unify with the BE
@@ -2208,7 +2208,7 @@ Value *SPIRVToLLVM::transValueWithoutDecoration(SPIRVValue *BV, Function *F,
         transValue(BR->getCondition(), F, BB),
         cast<BasicBlock>(transValue(BR->getTrueLabel(), F, BB)),
         cast<BasicBlock>(transValue(BR->getFalseLabel(), F, BB)), BB);
-    if (M->getTargetTriple().isAMDGCN() &&
+    if (M->getTargetTriple().isAMDGPU() &&
         isFeaturePredicate(FeaturePredicateMap, BR->getCondition()))
       addFeaturePredicateUser(BC);
     const std::vector<SPIRVWord> &Weights = BR->getBranchWeights();
@@ -2378,7 +2378,7 @@ Value *SPIRVToLLVM::transValueWithoutDecoration(SPIRVValue *BV, Function *F,
       if (True->getType() != False->getType())
         llvm_unreachable("Ill-formed Select");
     }
-    if (M->getTargetTriple().isAMDGCN() &&
+    if (M->getTargetTriple().isAMDGPU() &&
         isFeaturePredicate(FeaturePredicateMap, BS->getCondition())) {
       // We have to do this to prevent the Folder in Builder from early folding,
       // and thus breaking the usage chain; we do our own folding for
@@ -3080,7 +3080,7 @@ Value *SPIRVToLLVM::transValueWithoutDecoration(SPIRVValue *BV, Function *F,
     std::vector<Value *> Args = transValue(BC->getArgumentValues(), F, BB);
     Function *Callee = transFunction(BC->getFunction(),
                                      BM->getFunctionProgramAddrSpace());
-    if (M->getTargetTriple().isAMDGCN() &&
+    if (M->getTargetTriple().isAMDGPU() &&
         (!BM->getAddrSpaceMap() || Callee->isIntrinsic())) {
       // Intrinsic pointer parameters retain their canonical address spaces,
       // even when an explicit map remaps the SPIR-V argument types.
@@ -3872,7 +3872,7 @@ void SPIRVToLLVM::transFunctionAttrs(SPIRVFunction *BF, Function *F) {
         break; // do nothing
       }
       // AMDGPU doesn't use ByVal, it is actually a masquerading ByRef.
-      if (M->getTargetTriple().isAMDGCN() && LLVMKind == Attribute::ByVal)
+      if (M->getTargetTriple().isAMDGPU() && LLVMKind == Attribute::ByVal)
         LLVMKind = Attribute::ByRef;
       // Make sure to use a correct constructor for a typed/typeless attribute
       auto A = AttrTy ? Attribute::get(*Context, LLVMKind, AttrTy)
@@ -4112,7 +4112,7 @@ Function *SPIRVToLLVM::transFunction(SPIRVFunction *BF, unsigned AS) {
       const auto &BFName = I.getFirst()->getName();
       if (BF->getName() == BFName) {
         auto *F = I.getSecond();
-        F->setCallingConv(M->getTargetTriple().isAMDGCN()
+        F->setCallingConv(M->getTargetTriple().isAMDGPU()
             ? CallingConv::AMDGPU_KERNEL : CallingConv::SPIR_KERNEL);
         F->setLinkage(GlobalValue::ExternalLinkage);
         F->setDSOLocal(false);
@@ -4161,7 +4161,7 @@ Function *SPIRVToLLVM::transFunction(SPIRVFunction *BF, unsigned AS) {
   // TODO: maybe handle memcpy_inline and memcpy_atomic.
   // TODO: uplift and unify intrinsic handling, we cannot keep going case by
   //       case.
-  if (M->getTargetTriple().isAMDGCN()) {
+  if (M->getTargetTriple().isAMDGPU()) {
     if (FuncNameRef.starts_with("spirv.llvm_memcpy_p")) {
       Type *DstPtrTy = FT->getParamType(0);
       Type *SrcPtrTy = FT->getParamType(1);
@@ -4769,7 +4769,7 @@ bool SPIRVToLLVM::translate() {
   // parsing, so this needs no separate scan and may appear anywhere in the
   // variable list relative to its users.
   SPIRVVariableBase *FeaturePredicateIds =
-      M->getTargetTriple().isAMDGCN() ? BM->getAMDGCNFeaturePredicateIds()
+      M->getTargetTriple().isAMDGPU() ? BM->getAMDGCNFeaturePredicateIds()
                                       : nullptr;
   if (FeaturePredicateIds)
     addFeaturePredicateMap(FeaturePredicateIds->getInitializer());
@@ -5509,7 +5509,7 @@ bool SPIRVToLLVM::transDecoration(SPIRVValue *BV, Value *V) {
   if (!transAlign(BV, V))
     return false;
 
-  if (!M->getTargetTriple().isAMDGCN())
+  if (!M->getTargetTriple().isAMDGPU())
     transIntelFPGADecorations(BV, V);
   transMemAliasingINTELDecorations(BV, V);
 
@@ -6569,7 +6569,7 @@ Instruction *SPIRVToLLVM::transOCLBuiltinFromExtInst(SPIRVExtInst *BC,
     }
     }
   }
-  if (M->getTargetTriple().isAMDGCN())
+  if (M->getTargetTriple().isAMDGPU())
     return transLLVMFromExtInst(BC, RetTy, std::move(ArgTypes), BB);
 
   std::string MangledName = getSPIRVFriendlyIRFunctionName(

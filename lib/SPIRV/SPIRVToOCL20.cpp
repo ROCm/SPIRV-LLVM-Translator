@@ -278,7 +278,7 @@ void SPIRVToOCL20Base::mutateAtomicName(CallInst *CI, Op OC) {
 void SPIRVToOCL20Base::visitCallSPIRVAtomicBuiltin(CallInst *CI, Op OC) {
   CallInst *CIG = mutateCommonAtomicArguments(CI, OC);
 
-  if (M->getTargetTriple().isAMDGCN())
+  if (M->getTargetTriple().isAMDGPU())
     return translateSPIRVAtomicBuiltinToLLVMAtomicOp(CIG, OC);
 
   switch (OC) {
